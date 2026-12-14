@@ -1,0 +1,62 @@
+---
+title: "GLP1 FAERS"
+author: "Julia Gray"
+date: "2026-12-14"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    code_folding: show
+params:
+  data_path: "data/analysis_dataset.csv"
+---
+
+```{r setup, include=FALSE}
+library(pcalg)
+library(data.table)
+library(tidyverse)
+library(knitr)
+```
+
+## Load Data
+
+```{r data}
+outcomes = c("nausea", "vomiting", "diarrhea", "constipation", "pancreatitis",
+             "gallbladder", "gastroparesis", "depression_suicidality")
+
+raw = fread(params$data_path, na.strings = c("", "NA"),
+            colClasses = list(character = c("init_quarter", "age_band")))
+raw[, init_quarter := tolower(init_quarter)]
+dat = raw[is.na(init_quarter) | init_quarter >= "2022q2"]
+dat[, .N, by = .(drug = glp1, brand)][order(drug, -N)] |>
+  kable(format.args = list(big.mark = ","), caption = "Reports by brand")
+
+
+levels_of = list(sex = c("F", "M"), age_band = c("<45", "45-64", "65+"), region = c("US", "non-US"),
+                 indication = c("T2D", "obesity"), reporter = c("consumer", "hcp", "lawyer"),
+                 report_type = c("direct", "expedited", "periodic"))
+for (v in names(levels_of)) {
+  x = as.character(dat[[v]]); x[is.na(x)] = "missing"
+  set(dat, j = v, value = droplevels(factor(x, levels = c(levels_of[[v]], "missing"))))
+}
+dat[, `:=`(year = factor(year), drug = factor(glp1, levels = c("semaglutide", "tirzepatide")),
+           conc_insulin = factor(conc_insulin, levels = 0:1, labels = c("no", "yes")))]
+
+# Variables in time order; the first seven come before the reported events
+nodes = c("year", "sex", "age_band", "region", "drug", "indication", "conc_insulin",
+          "reporter", outcomes, "report_type")
+context = nodes[1:7]          # demographics, region, year, drug, indication label, concomitant insulin
+pre_treatment = setdiff(context, "drug")
+
+# disCItest needs an integer matrix coded 0, 1, 2, ... per column
+X = dat[, ..nodes]
+for (o in outcomes) set(X, j = o, value = factor(X[[o]]))
+dm = data.matrix(X) - 1L
+suff = list(dm = dm, nlev = apply(dm, 2, max) + 1L, adaptDF = FALSE)
+
+data.table(group = c("analysis set", "tirzepatide", "semaglutide"),
+           reports = c(nrow(dat), sum(dat$drug == "tirzepatide"), sum(dat$drug == "semaglutide"))) |>
+  kable(format.args = list(big.mark = ","), caption = "Reports analysed")
+```
+

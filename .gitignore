@@ -1,5 +1,5 @@
 # zip files
-.zip
+*.zip
 
 # History files
 .Rhistory

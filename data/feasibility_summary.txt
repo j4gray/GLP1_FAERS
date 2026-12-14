@@ -1,0 +1,136 @@
+Reports after dedup: 244,173
+glp1
+tirzepatide    170211
+semaglutide     73962
+
+Reports by brand:
+brand
+MOUNJARO    88982
+ZEPBOUND    78584
+OZEMPIC     44233
+WEGOVY      22483
+NaN          5634
+RYBELSUS     4257
+
+Reports by initial-receipt quarter and drug:
+glp1          semaglutide  tirzepatide
+init_quarter                          
+2018q4                  1            0
+2019q3                  6            0
+2019q4                  3            0
+2020q1                  7            0
+2020q2                 12            0
+2020q3                  4            0
+2020q4                  7            0
+2021q1                  8            0
+2021q2                  3            0
+2021q3                 34            0
+2021q4                 61            0
+2022q1                259            0
+2022q2               1103            6
+2022q3               1951         1259
+2022q4                546         3657
+2023q1               2618         4747
+2023q2                902         5076
+2023q3               3695         5716
+2023q4               1073         4559
+2024q1               4221         6626
+2024q2               1479         7255
+2024q3               6126         8475
+2024q4               2041         8985
+2025q1               2437        11000
+2025q2               2361        14830
+2025q3              13572        16602
+2025q4               2727        16281
+2026q1               2900        18228
+2026q2              15343        18409
+2026q3               8462        18500
+
+Reports by year (initial receipt) and drug:
+glp1  semaglutide  tirzepatide
+year                          
+2018            1            0
+2019            9            0
+2020           30            0
+2021          106            0
+2022         3859         4922
+2023         8288        20098
+2024        13867        31341
+2025        21097        58713
+2026        26705        55137
+
+Reports by file quarter (latest version) and drug:
+glp1     semaglutide  tirzepatide
+quarter                          
+2022q2          1180            3
+2022q3          1866          826
+2022q4           534         2280
+2023q1          2613         3014
+2023q2           857         3305
+2023q3          3541         4856
+2023q4          1033         4589
+2024q1          3800        12433
+2024q2          1471         7243
+2024q3          6049         8365
+2024q4          1909         8977
+2025q1          2284        10918
+2025q2          2287        14665
+2025q3         13485        16414
+2025q4          2954        16209
+2026q1          3239        18299
+2026q2         14615        18481
+2026q3         10245        19334
+
+Missingness (% missing):
+  indication           1.1%
+  indication_field    53.9%
+  sex                 17.0%
+  age_band            38.1%
+  weight_band         92.0%
+  reporter            14.3%
+  report_type          0.0%
+  region               4.8%
+  init_quarter         0.0%
+
+indication x drug:
+glp1        semaglutide  tirzepatide
+indication                          
+T2D               48917        89265
+missing            1431         1324
+obesity           23614        79622
+
+reporter x drug:
+glp1      semaglutide  tirzepatide
+reporter                          
+consumer        42544       138593
+hcp             17274        10004
+lawyer             45          816
+missing         14099        20798
+
+report_type x drug:
+glp1         semaglutide  tirzepatide
+report_type                          
+direct              3263         5639
+expedited          29547        28782
+periodic           41152       135790
+
+region x drug:
+glp1     semaglutide  tirzepatide
+region                           
+US             57753       148320
+missing         3298         8541
+non-US         12911        13350
+
+Complete cases (all covariates incl. weight): 16,045
+Complete cases (excluding weight): 119,575
+
+Outcome counts and crude ROR (tirzepatide vs semaglutide):
+  outcome                   n_tirz  n_sema     ROR  95% CI
+  nausea                     18698   10116    0.78  (0.76, 0.80)
+  vomiting                    8818    6607    0.56  (0.54, 0.58)
+  diarrhea                   10583    5223    0.87  (0.84, 0.90)
+  constipation                7178    4564    0.67  (0.64, 0.70)
+  pancreatitis                1722    1433    0.52  (0.48, 0.56)
+  gallbladder                 1013     948    0.46  (0.42, 0.50)
+  gastroparesis               1365    3306    0.17  (0.16, 0.18)
+  depression_suicidality      1199    1651    0.31  (0.29, 0.33)

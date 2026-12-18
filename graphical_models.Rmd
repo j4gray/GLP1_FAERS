@@ -10,6 +10,9 @@ output:
     code_folding: show
 params:
   data_path: "data/analysis_dataset.csv"
+  fits_dir: "fits"
+  alpha: 0.01
+  n_cores: 8 #faster fitting
 ---
 
 ```{r setup, include=FALSE}
@@ -17,46 +20,70 @@ library(pcalg)
 library(data.table)
 library(tidyverse)
 library(knitr)
+
+knitr::opts_chunk$set(error = TRUE)
 ```
 
-## Load Data
+# Load Data
 
 ```{r data}
 outcomes = c("nausea", "vomiting", "diarrhea", "constipation", "pancreatitis",
              "gallbladder", "gastroparesis", "depression_suicidality")
+flags = c("flag_med_error", "flag_injection_site", "flag_product_issue", "flag_ineffective", "flag_weight_glucose")
 
 raw = fread(params$data_path, na.strings = c("", "NA"),
             colClasses = list(character = c("init_quarter", "age_band")))
 raw[, init_quarter := tolower(init_quarter)]
-dat = raw[is.na(init_quarter) | init_quarter >= "2022q2"]
-dat[, .N, by = .(drug = glp1, brand)][order(drug, -N)] |>
-  kable(format.args = list(big.mark = ","), caption = "Reports by brand")
 
+#filter out first quarter (no tirzepitide)
+dat = raw[!is.na(init_quarter) & init_quarter >= "2022q2"]
 
-levels_of = list(sex = c("F", "M"), age_band = c("<45", "45-64", "65+"), region = c("US", "non-US"),
-                 indication = c("T2D", "obesity"), reporter = c("consumer", "hcp", "lawyer"),
-                 report_type = c("direct", "expedited", "periodic"))
-for (v in names(levels_of)) {
-  x = as.character(dat[[v]]); x[is.na(x)] = "missing"
-  set(dat, j = v, value = droplevels(factor(x, levels = c(levels_of[[v]], "missing"))))
+dat[, drug := factor(glp1, levels = c("semaglutide", "tirzepatide"))]
+dat[, half_year := paste0(substr(init_quarter, 1, 4), "H", ifelse(substr(init_quarter, 6, 6) %in% c("1", "2"), 1, 2))]
+for (v in c("sex", "age_band", "region", "indication", "reporter", "report_type")) {
+  x = as.character(dat[[v]]); x[is.na(x)] = "missing"; set(dat, j = v, value = x)
 }
-dat[, `:=`(year = factor(year), drug = factor(glp1, levels = c("semaglutide", "tirzepatide")),
-           conc_insulin = factor(conc_insulin, levels = 0:1, labels = c("no", "yes")))]
+dat[, `:=`(rt_expedited = as.integer(report_type == "expedited"), rt_periodic = as.integer(report_type == "periodic"))]
+dat[, flag_non_clinical := as.integer(flag_med_error == 1 | flag_product_issue == 1 | flag_ineffective == 1)]
+dat[, row_id := .I]
 
-# Variables in time order; the first seven come before the reported events
-nodes = c("year", "sex", "age_band", "region", "drug", "indication", "conc_insulin",
-          "reporter", outcomes, "report_type")
-context = nodes[1:7]          # demographics, region, year, drug, indication label, concomitant insulin
-pre_treatment = setdiff(context, "drug")
+net_nodes = c(outcomes, "rash_pruritus", flags, "rt_expedited", "rt_periodic")
 
-# disCItest needs an integer matrix coded 0, 1, 2, ... per column
-X = dat[, ..nodes]
-for (o in outcomes) set(X, j = o, value = factor(X[[o]]))
-dm = data.matrix(X) - 1L
-suff = list(dm = dm, nlev = apply(dm, 2, max) + 1L, adaptDF = FALSE)
+short = c(nausea = "Nau", vomiting = "Vom", diarrhea = "Dia", constipation = "Con", pancreatitis = "Pan",
+          gallbladder = "GB", gastroparesis = "GP", depression_suicidality = "Dep", rash_pruritus = "Rash",
+          flag_med_error = "MedErr", flag_injection_site = "InjSite", flag_product_issue = "Product",
+          flag_ineffective = "Ineff", flag_weight_glucose = "WtGlu", rt_expedited = "Exped", rt_periodic = "Period")
 
-data.table(group = c("analysis set", "tirzepatide", "semaglutide"),
-           reports = c(nrow(dat), sum(dat$drug == "tirzepatide"), sum(dat$drug == "semaglutide"))) |>
+#encode data for PC
+Xnet = as.matrix(dat[, ..net_nodes]); storage.mode(Xnet) = "integer"
+
+data.table(group = c("analysis set", "tirzepatide", "semaglutide", "dropped: no first-receipt date"),
+           reports = c(nrow(dat), sum(dat$drug == "tirzepatide"), sum(dat$drug == "semaglutide"),
+                       sum(is.na(raw$init_quarter)))) |>
   kable(format.args = list(big.mark = ","), caption = "Reports analysed")
+data.table(node = net_nodes, label = short[net_nodes],
+           pct_semaglutide = 100 * colMeans(Xnet[dat$drug == "semaglutide", ]),
+           pct_tirzepatide = 100 * colMeans(Xnet[dat$drug == "tirzepatide", ])) |>
+  kable(digits = 1, caption = "Network nodes: % of each drug's reports")
 ```
+
+# Fit PC
+
+```{r}
+#f = file.path(params$fit_dir, sprintf("pc_alpha%.3g.rds", params$alpha))
+f = sprintf("fits/pc_alpha%.3g.rds", params$alpha)
+message("Value of f: ", paste(f))
+message(file.exists(f))
+
+if (file.exists(f)) pc_fit = readRDS(f) else {
+  pc_fit = pc(suffStat = suff, indepTest = disCItest, alpha = alpha, labels = nodes,
+              skel.method = "stable.fast", m.max = params$m_max, u2pd = "relaxed", solve.confl = TRUE,
+              numCores = params$n_cores)
+  saveRDS(pc_fit, f)
+}
+
+pc_plain = as(pc_fit@graph, "matrix")    # pc_plain[a, b] = 1 and pc_plain[b, a] = 0 means a -> b
+plot(pc_fit, main = "PC")
+```
+
 

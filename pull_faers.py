@@ -55,6 +55,48 @@ OUTCOMES = {
                                "Suicide attempt", "Completed suicide"],
 }
 
+# Negative-control outcomes: events with no expected difference between the two drugs.
+# Injection-site rash/pruritus are separate PTs ("Injection site rash") and are not included.
+NEG_CONTROLS = {
+    "rash_pruritus": ["Rash", "Rash pruritic", "Rash erythematous", "Rash macular",
+                      "Rash papular", "Rash maculo-papular", "Pruritus",
+                      "Pruritus generalised"],
+}
+
+# Report-composition flags: regular expressions matched against upper-case PTs.
+REPORT_FLAGS = {
+    "flag_med_error": (r"MEDICATION ERROR|WRONG |INCORRECT |EXTRA DOSE|UNDERDOSE|ACCIDENTAL"
+                       r"|DOSE OMISSION|INAPPROPRIATE SCHEDULE|ADMINISTRATION ERROR"
+                       r"|PRESCRIBING ERROR|DISPENSING ERROR|STORAGE ERROR|OFF LABEL USE"
+                       r"|PRODUCT USE ISSUE|PRODUCT USE IN UNAPPROVED|INTENTIONAL PRODUCT"
+                       r"|INTENTIONAL OVERDOSE|^OVERDOSE$|DRUG DOSE TITRATION NOT PERFORMED"),
+    "flag_product_issue": (r"DEVICE|PRODUCT QUALITY|PRODUCT PACKAGING|PRODUCT CONTAMINATION"
+                           r"|PRODUCT PHYSICAL|PRODUCT LEAKAGE|PRODUCT DELIVERY|PRODUCT SUPPLY"
+                           r"|PRODUCT AVAILABILITY|COUNTERFEIT|NEEDLE ISSUE|SYRINGE ISSUE"
+                           r"|PRODUCT COMMUNICATION|PRODUCT LABEL"),
+    "flag_ineffective": (r"DRUG INEFFECTIVE|THERAPEUTIC RESPONSE DECREASED|THERAPEUTIC PRODUCT EFFECT"
+                         r"|DRUG EFFECT LESS|DRUG EFFECT DECREASED|DRUG EFFECT INCOMPLETE"
+                         r"|LACK OF EFFICACY|TREATMENT FAILURE|THERAPY NON-RESPONDER"),
+    "flag_injection_site": r"^INJECTION SITE",
+    "flag_weight_glucose": (r"^WEIGHT (?:DECREASED|INCREASED|FLUCTUATION|LOSS POOR|ABNORMAL)"
+                            r"|^BLOOD GLUCOSE|GLYCOSYLATED HAEMOGLOBIN"),
+}
+NON_CLINICAL = ["flag_med_error", "flag_product_issue", "flag_ineffective"]
+
+# Direction of dosing errors: exact preferred terms, upper case.
+# Intentional overdose is left out (self-harm, not a dosing error).
+DOSE_ERROR_FLAGS = {
+    "err_overdose": ["EXTRA DOSE ADMINISTERED", "ACCIDENTAL OVERDOSE", "OVERDOSE",
+                     "PRESCRIBED OVERDOSE"],
+    "err_underdose_accidental": ["ACCIDENTAL UNDERDOSE", "UNDERDOSE", "PRESCRIBED UNDERDOSE"],
+    "err_dose_omission": ["PRODUCT DOSE OMISSION ISSUE", "PRODUCT DOSE OMISSION IN ERROR",
+                          "PRODUCT DOSE OMISSION"],
+    "err_intentional_underdose": ["INTENTIONAL UNDERDOSE", "INTENTIONAL DOSE OMISSION"],
+    "err_incorrect_dose": ["INCORRECT DOSE ADMINISTERED", "WRONG DOSE"],
+    "err_titration_skipped": ["DRUG DOSE TITRATION NOT PERFORMED"],
+    "no_adverse_event": ["NO ADVERSE EVENT"],
+}
+
 REPORTER_MAP = {"CN": "consumer", "MD": "hcp", "PH": "hcp", "OT": "hcp",
                 "HP": "hcp", "LW": "lawyer"}
 
@@ -158,6 +200,12 @@ def brand_of(drugname: str) -> str | None:
 
 def clean_code(s: pd.Series) -> pd.Series:
     return s.astype("string").str.strip().str.upper()
+
+def report_terms(sub: dict, keep: set) -> pd.DataFrame:
+    """Distinct (primaryid, upper-case PT) pairs for the reports kept by dedup."""
+    reac = sub["REAC"][sub["REAC"]["primaryid"].isin(keep)].copy()
+    reac["pt_u"] = reac["pt"].astype("string").str.strip().str.upper()
+    return reac.dropna(subset=["pt_u"]).drop_duplicates(["primaryid", "pt_u"])[["primaryid", "pt_u"]]
 
 
 # ---------------------------------------------------------------- step 2
@@ -264,23 +312,51 @@ def build_dataset(sub: dict, deleted: set) -> pd.DataFrame:
     df["conc_insulin"] = df["primaryid"].isin(d.loc[txt.str.contains("INSULIN"), "primaryid"]).astype(int)
     df["conc_metformin"] = df["primaryid"].isin(d.loc[txt.str.contains("METFORMIN"), "primaryid"]).astype(int)
 
-    # outcomes
-    reac = sub["REAC"][sub["REAC"]["primaryid"].isin(keep)].copy()
-    reac["pt_u"] = reac["pt"].str.strip().str.upper()
-    for name, pts in OUTCOMES.items():
+    # outcomes and negative controls
+    reac = report_terms(sub, keep)
+    for name, pts in {**OUTCOMES, **NEG_CONTROLS}.items():
         hit = reac.loc[reac["pt_u"].isin([p.upper() for p in pts]), "primaryid"]
         df[name] = df["primaryid"].isin(hit).astype(int)
+    
+    # report-composition flags
+    for name, pat in REPORT_FLAGS.items():
+        hit = reac.loc[reac["pt_u"].str.contains(pat, regex=True, na=False), "primaryid"]
+        df[name] = df["primaryid"].isin(hit).astype(int)
+    df["flag_non_clinical"] = df[NON_CLINICAL].max(axis=1).astype(int)
+    
+    # direction of dosing errors
+    for name, pts in DOSE_ERROR_FLAGS.items():
+        hit = reac.loc[reac["pt_u"].isin(pts), "primaryid"]
+        df[name] = df["primaryid"].isin(hit).astype(int)
+    
+    # number of terms on the report, overall and outside the outcome definitions
+    outcome_pts = {p.upper() for pts in OUTCOMES.values() for p in pts}
+    df["n_pt"] = df["primaryid"].map(reac.groupby("primaryid").size()).fillna(0).astype(int)
+    other = reac[~reac["pt_u"].isin(outcome_pts)]
+    df["n_pt_other"] = df["primaryid"].map(other.groupby("primaryid").size()).fillna(0).astype(int)
 
     cols = (["primaryid", "caseid", "quarter", "init_quarter", "year",
-             "glp1", "brand", "drug",
-             "indication", "indication_brand", "indication_field",
-             "sex", "age_years", "age_band", "weight_kg", "weight_band",
-             "reporter", "report_type", "region", "occr_country",
-             "conc_insulin", "conc_metformin"] + list(OUTCOMES))
+                 "glp1", "brand", "drug",
+                 "indication", "indication_brand", "indication_field",
+                 "sex", "age_years", "age_band", "weight_kg", "weight_band",
+                 "reporter", "report_type", "region", "occr_country",
+                 "conc_insulin", "conc_metformin"] + list(OUTCOMES) + list(NEG_CONTROLS)
+                + list(REPORT_FLAGS) + ["flag_non_clinical", "n_pt", "n_pt_other"]
+                + list(DOSE_ERROR_FLAGS))
+    
     return df[cols].reset_index(drop=True)
 
 
 # ---------------------------------------------------------------- step 5
+def pt_counts(sub: dict, df: pd.DataFrame) -> pd.DataFrame:
+    """Number of reports mentioning each preferred term, by drug and brand."""
+    reac = report_terms(sub, set(df["primaryid"]))
+    reac = reac.merge(df[["primaryid", "glp1", "brand", "init_quarter"]], on="primaryid")
+    reac["brand"] = reac["brand"].fillna("none")
+    reac["init_quarter"] = reac["init_quarter"].fillna("missing")
+    return (reac.groupby(["pt_u", "glp1", "brand", "init_quarter"]).size()
+                .rename("n_reports").reset_index().rename(columns={"pt_u": "pt"}))
+
 def crude_ror(df, outcome):
     a = ((df.drug == 1) & (df[outcome] == 1)).sum()
     b = ((df.drug == 1) & (df[outcome] == 0)).sum()
@@ -315,9 +391,20 @@ def feasibility_summary(df: pd.DataFrame) -> str:
              f"{df[['indication','sex','age_band','weight_band','reporter']].notna().all(axis=1).sum():,}")
     L.append("Complete cases (excluding weight): "
              f"{df[['indication','sex','age_band','reporter']].notna().all(axis=1).sum():,}")
+    L.append("\nReport-composition flags (% of each drug's reports):")
+    flags = list(REPORT_FLAGS) + ["flag_non_clinical"]
+    L.append((df.groupby("glp1")[flags].mean().T * 100).round(1).to_string())
+    L.append("\nDosing-error flags (number of reports):")
+    L.append(df.groupby("glp1")[list(DOSE_ERROR_FLAGS)].sum().T.to_string())
+    both = ((df["err_overdose"] == 1) & (df["err_underdose_accidental"] == 1)).sum()
+    only = ((df["err_overdose"] == 1) ^ (df["err_underdose_accidental"] == 1)).sum()
+    L.append(f"  overdose-type XOR accidental-underdose-type (dosing-error analysis set): {only:,}"
+             f"  (both on the same report, excluded: {both:,})")
+    L.append("\nMedian number of preferred terms per report:\n" +
+             df.groupby("glp1")[["n_pt", "n_pt_other"]].median().to_string())
     L.append("\nOutcome counts and crude ROR (tirzepatide vs semaglutide):")
     L.append(f"  {'outcome':24s}{'n_tirz':>8s}{'n_sema':>8s}{'ROR':>8s}  95% CI")
-    for o in OUTCOMES:
+    for o in list(OUTCOMES) + list(NEG_CONTROLS):
         a, c, r, lo, hi = crude_ror(df, o)
         L.append(f"  {o:24s}{a:8d}{c:8d}{r:8.2f}  ({lo:.2f}, {hi:.2f})")
     return "\n".join(L)
@@ -360,6 +447,7 @@ def main():
 
     df = build_dataset(sub, deleted)
     df.to_csv(data / f"analysis_dataset.csv", index=False)
+    pt_counts(sub, df).to_csv(data / f"pt_counts.csv", index=False)
 
     summary = feasibility_summary(df)
     (data / f"feasibility_summary.txt").write_text(summary)

@@ -124,6 +124,32 @@ non-US         12911        13350
 Complete cases (all covariates incl. weight): 16,045
 Complete cases (excluding weight): 119,575
 
+Report-composition flags (% of each drug's reports):
+glp1                 semaglutide  tirzepatide
+flag_med_error              26.4         38.7
+flag_product_issue           7.3          1.0
+flag_ineffective             3.1          4.9
+flag_injection_site          3.9         19.2
+flag_weight_glucose         15.7          6.2
+flag_non_clinical           31.6         43.6
+
+Dosing-error flags (number of reports):
+glp1                       semaglutide  tirzepatide
+err_overdose                       469        13145
+err_underdose_accidental            13         5163
+err_dose_omission                 1027         4863
+err_intentional_underdose           66          163
+err_incorrect_dose                 736        32010
+err_titration_skipped              303          101
+no_adverse_event                     5          534
+  overdose-type XOR accidental-underdose-type (dosing-error analysis set): 18,624  (both on the same report, excluded: 83)
+
+Median number of preferred terms per report:
+             n_pt  n_pt_other
+glp1                         
+semaglutide   2.0         2.0
+tirzepatide   1.0         1.0
+
 Outcome counts and crude ROR (tirzepatide vs semaglutide):
   outcome                   n_tirz  n_sema     ROR  95% CI
   nausea                     18698   10116    0.78  (0.76, 0.80)
@@ -134,3 +160,4 @@ Outcome counts and crude ROR (tirzepatide vs semaglutide):
   gallbladder                 1013     948    0.46  (0.42, 0.50)
   gastroparesis               1365    3306    0.17  (0.16, 0.18)
   depression_suicidality      1199    1651    0.31  (0.29, 0.33)
+  rash_pruritus               2241    1503    0.64  (0.60, 0.69)

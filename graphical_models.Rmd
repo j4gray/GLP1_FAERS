@@ -13,6 +13,7 @@ params:
   fits_dir: "fits"
   alpha: 0.01
   n_cores: 8 #faster fitting
+  m_max: 3
 ---
 
 ```{r setup, include=FALSE}
@@ -69,7 +70,7 @@ data.table(node = net_nodes, label = short[net_nodes],
 
 # Fit PC
 
-```{r}
+```{r pc-fit}
 #f = file.path(params$fit_dir, sprintf("pc_alpha%.3g.rds", params$alpha))
 f = sprintf("fits/pc_alpha%.3g.rds", params$alpha)
 message("Value of f: ", paste(f))
@@ -84,6 +85,25 @@ if (file.exists(f)) pc_fit = readRDS(f) else {
 
 pc_plain = as(pc_fit@graph, "matrix")    # pc_plain[a, b] = 1 and pc_plain[b, a] = 0 means a -> b
 plot(pc_fit, main = "PC")
+```
+
+# Fit FCI
+
+```{r fci-fit}
+#f = file.path(params$fit_dir, sprintf("pc_alpha%.3g.rds", params$alpha))
+f = sprintf("fits/fci_alpha%.3g.rds", params$alpha)
+message("Value of f: ", paste(f))
+message(file.exists(f))
+
+if (file.exists(f)) fci_fit = readRDS(f) else {
+  fci_fit = fci(suffStat = suff, indepTest = disCItest, alpha = alpha, labels = nodes,
+              skel.method = "stable.fast", m.max = params$m_max, u2pd = "relaxed", solve.confl = TRUE,
+              numCores = params$n_cores)
+  saveRDS(fci_fit, f)
+}
+
+fci_plain = fci_fit@amat      # PAG; fci_plain[a, b] is the mark at b: 0 none, 1 circle, 2 arrowhead, 3 tail
+plot(fci_fit, main = "FCI")
 ```
 
 

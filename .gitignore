@@ -1,6 +1,9 @@
 # zip files
 *.zip
 
+# cached fits
+fits/
+
 # History files
 .Rhistory
 .Rapp.history
